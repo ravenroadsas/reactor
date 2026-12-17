@@ -162,3 +162,18 @@ footer a { color: var(--text-2); }
   .kpis { grid-template-columns: repeat(3, 1fr); }
   .grid-2, .grid-decline { grid-template-columns: 1fr; }
 }
+
+/* ---- table tools & pager ---------------------------------------------- */
+.table-tools { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.search {
+  width: 280px; font: 13px var(--mono); color: var(--text); background: var(--inset);
+  border: 1px solid var(--border-strong); padding: 7px 10px;
+}
+.table-count, .pager span { font: 11px var(--mono); color: var(--text-2); letter-spacing: .06em; }
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.pager button {
+  font: 500 12px var(--cond); text-transform: uppercase; letter-spacing: .06em; cursor: pointer;
+  color: var(--text); background: var(--inset); border: 1px solid var(--border-strong); padding: 5px 10px;
+}
+.pager button:hover:not(:disabled) { border-color: var(--amber); color: var(--amber); }
+.pager button:disabled { color: var(--text-3); cursor: default; }

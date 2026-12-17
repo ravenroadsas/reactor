@@ -85,6 +85,7 @@ reactor/
 │       ├── App.jsx             # page layout and app-level state (field, selected well)
 │       └── components/         # KpiCards, WellTable, TimeChart, WellDetail, DeclinePanel
 ├── deploy/write_manifest.R     # rsconnect::writeManifest() for git-backed deployment
+├── bench/benchmark.R           # times every endpoint at any data scale
 └── .github/workflows/ci-deploy.yml
 ```
 
@@ -230,12 +231,88 @@ server. The difference is only in how the UI is built and how it talks to R.
 
 ---
 
-## 6. Ideas to extend the demo
+## 6. Performance at scale: 1,000 wells × 30 years
+
+The demo runs with 14 wells, but you can generate a larger dataset with environment
+variables and time it with `bench/benchmark.R`:
+
+```bash
+Rscript bench/benchmark.R 1000 1996-01-01 1996-01-01   # 1000 wells, all with 30+ years
+# or run the app at that scale:
+WELLPROD_N_WELLS=1000 WELLPROD_START=1996-01-01 WELLPROD_LAST_FIRST_PROD=1996-01-01 \
+  Rscript -e 'plumber::pr_run(plumber::plumb(dir = "."), port = 8000)'
+```
+
+Measured in this repo's dev container (one R 4.3 process, local network, headless Chromium).
+Treat them as orders of magnitude, not as figures for your Connect server.
+
+**Data:** 1,000 wells, 371,000 monthly rows, 30 MB as a data frame, about 200–240 MB
+for the whole R process. Generating the data and building the indexes takes 2.3 s at
+startup.
+
+**R side (median time per call, including JSON serialisation):**
+
+| Endpoint | Before optimisation | After | Response size |
+|---|---|---|---|
+| `/api/wells` (all 1,000) | 2,850 ms | 10 ms | 410 KB |
+| `/api/fields` | 2,890 ms | 4 ms | <1 KB |
+| `/api/production` (field total, 30 yrs) | 124 ms | 3 ms (after first call) | 35 KB |
+| `/api/wells/{id}/production` | 4 ms | 4 ms | 60 KB |
+| `/api/wells/{id}/decline` (fit + forecast) | 8–14 ms | 6–14 ms | 29 KB |
+
+The "before" version built the well list by scanning every production row once per well,
+which was fine for 14 wells and took about 3 s for 1,000. The fix (`build_indexes()` in
+`R/data.R`) computes the summaries and a well → rows index once per R process. Every
+request and every user served by that process shares them. A test checks that the results
+match the old code exactly.
+
+**Throughput of one R process** (mixed endpoints, parallel clients):
+
+| Concurrent clients | Requests/s | p50 latency | p95 latency |
+|---|---|---|---|
+| 10 | ~113 | 88 ms | 128 ms |
+| 50 | ~122 | 416 ms | 560 ms |
+
+Plumber handles one request at a time per process, so about 120 requests/s is the ceiling
+for a single process. Clicking a well costs 2 requests. To serve more users, raise **Max
+processes** in the Connect runtime settings. Each process holds its own copy of the data
+(about 200 MB here). Set **Min processes ≥ 1** so nobody waits for the startup load.
+
+**Browser** (1,000 wells loaded, times include Playwright's own click overhead):
+
+| Action | Whole table rendered | 50 rows per page + memoised rows |
+|---|---|---|
+| First load | ~1.0 s | ~0.5 s |
+| Sort a column | ~280 ms | ~80 ms |
+| Select a well (2 API calls + charts) | ~350 ms | ~235 ms |
+| Change field | ~600 ms | ~430 ms |
+
+The slow part in the browser was drawing 1,000 table rows, not the data. Sorting 1,000
+objects takes under 1 ms. The table now shows 50 rows per page with a search box. Search,
+sorting and paging run in the browser without calling R.
+
+**What would matter next with real data:**
+
+* **Loading from a database:** query once per process and cache it (as here), refreshing
+  on a timer. Don't query per request. For much more history (daily data, tens of
+  millions of rows), keep the data in DuckDB/Parquet or the warehouse, query it per
+  request, and push aggregation into SQL.
+* **Fitting all wells at once** (for example, an EUR column in the table) costs about
+  10 ms × 1,000 wells, so about 10 s. Compute that in a scheduled job (Quarto/R script on
+  Connect) and serve the stored results. Don't fit on request.
+* **Response size:** `/api/wells` is 410 KB of JSON. It compresses about 8:1 with gzip if
+  your proxy compresses responses. Otherwise, send fewer columns or page on the server.
+* **Shiny comparison:** the R-side costs (and the fix) would be the same in Shiny. The
+  differences are the ones in section 5. Here the table and charts are drawn in the
+  browser, and each Shiny session would also hold its own reactive state on the server.
+
+---
+
+## 7. Ideas to extend the demo
 
 * Replace `R/data.R` with a real DBI connection. Put credentials in Connect environment
   variables and read them with `Sys.getenv()`.
 * Add a `POST` endpoint for type-curve fitting over a group of selected wells.
 * Use `/api/whoami` groups for authorization (for example, only the reservoir team can
   see reserves).
-* Add `memoise` caching around expensive fits.
 * Add TypeScript and generate API types from plumber's OpenAPI spec (`/openapi.json`).

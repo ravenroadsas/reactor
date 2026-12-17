@@ -12,9 +12,10 @@
 #' @return Data frame of monthly production, or `NULL` if the well is unknown.
 #' @export
 well_production <- function(well_id) {
-  prod <- production_data()
-  out <- prod[prod$well_id == well_id, , drop = FALSE]
-  if (nrow(out) == 0) return(NULL)
+  ensure_data()
+  idx <- .cache$rows_by_well[[well_id]]
+  if (is.null(idx)) return(NULL)
+  out <- .cache$production[idx, , drop = FALSE]
   rownames(out) <- NULL
   out
 }
@@ -24,31 +25,38 @@ well_production <- function(well_id) {
 #' @param field Optional field name to filter on.
 #' @export
 well_summary <- function(field = NULL) {
-  w <- wells()
-  if (!is.null(field) && nzchar(field)) w <- w[w$field == field, , drop = FALSE]
-  prod <- production_data()
+  ensure_data()
+  out <- .cache$well_summary
+  if (!is.null(field) && nzchar(field)) out <- out[out$field == field, , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
 
-  rows <- lapply(w$well_id, function(id) {
-    p <- prod[prod$well_id == id, ]
-    last <- p[nrow(p), ]
-    data.frame(
-      well_id = id,
-      months_on = nrow(p),
-      cum_oil_bbl = sum(p$oil_bbl),
-      cum_gas_mcf = sum(p$gas_mcf),
-      cum_water_bbl = sum(p$water_bbl),
-      peak_oil_rate = max(p$oil_rate),
-      last_oil_rate = last$oil_rate,
-      last_days_on = last$days_on,
-      status = well_status(last$days_on, last$oil_rate),
-      last_gas_rate = last$gas_rate,
-      last_water_rate = last$water_rate,
-      last_water_cut_pct = round(100 * last$water_bbl / max(1, last$water_bbl + last$oil_bbl), 1),
-      last_gor = round(last$gas_mcf / max(1, last$oil_bbl), 2),
-      stringsAsFactors = FALSE
-    )
-  })
-  out <- merge(w, do.call(rbind, rows), by = "well_id")
+# Vectorised: one pass over the production table for all wells.
+# Assumes rows are ordered by well and month (as loaded).
+compute_well_summary <- function(prod, w, rows_by_well) {
+  ids <- names(rows_by_well)
+  last <- prod[vapply(rows_by_well, function(i) i[length(i)], 0L), ]
+  cum <- rowsum(prod[, c("oil_bbl", "gas_mcf", "water_bbl")], prod$well_id)[ids, ]
+  peak <- tapply(prod$oil_rate, prod$well_id, max)[ids]
+
+  s <- data.frame(
+    well_id = ids,
+    months_on = lengths(rows_by_well),
+    cum_oil_bbl = cum$oil_bbl,
+    cum_gas_mcf = cum$gas_mcf,
+    cum_water_bbl = cum$water_bbl,
+    peak_oil_rate = as.vector(peak),
+    last_oil_rate = last$oil_rate,
+    last_days_on = last$days_on,
+    status = mapply(well_status, last$days_on, last$oil_rate, USE.NAMES = FALSE),
+    last_gas_rate = last$gas_rate,
+    last_water_rate = last$water_rate,
+    last_water_cut_pct = round(100 * last$water_bbl / pmax(1, last$water_bbl + last$oil_bbl), 1),
+    last_gor = round(last$gas_mcf / pmax(1, last$oil_bbl), 2),
+    stringsAsFactors = FALSE
+  )
+  out <- merge(w, s, by = "well_id")
   out[order(out$well_id), , drop = FALSE]
 }
 
@@ -83,6 +91,16 @@ field_summary <- function() {
 #' Monthly production summed over wells (optionally one field)
 #' @noRd
 field_production <- function(field = NULL) {
+  ensure_data()
+  key <- if (is.null(field) || !nzchar(field)) "__all__" else field
+  cached <- .cache$field_production[[key]]
+  if (!is.null(cached)) return(cached)
+  out <- compute_field_production(field)
+  assign(key, out, envir = .cache$field_production)
+  out
+}
+
+compute_field_production <- function(field = NULL) {
   prod <- production_data()
   if (!is.null(field) && nzchar(field)) {
     ids <- wells()$well_id[wells()$field == field]

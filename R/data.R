@@ -36,14 +36,23 @@ production_data <- function() {
 
 ensure_data <- function() {
   if (is.null(.cache$production)) {
-    sim <- simulate_production()
+    # Scale is configurable for load testing, e.g. on Connect set the
+    # environment variables WELLPROD_N_WELLS=1000, WELLPROD_START=1996-01-01
+    sim <- simulate_production(
+      n_wells = as.integer(Sys.getenv("WELLPROD_N_WELLS", "14")),
+      start = as.Date(Sys.getenv("WELLPROD_START", "2021-01-01")),
+      last_first_prod = as.Date(Sys.getenv("WELLPROD_LAST_FIRST_PROD", "2024-06-01"))
+    )
     .cache$wells <- sim$wells
     .cache$production <- sim$production
+    build_indexes()
   }
   invisible(TRUE)
 }
 
-simulate_production <- function(seed = 42, as_of = as.Date("2026-11-01")) {
+simulate_production <- function(n_wells = 14, start = as.Date("2021-01-01"),
+                                last_first_prod = as.Date("2024-06-01"),
+                                seed = 42, as_of = as.Date("2026-11-01")) {
   set.seed(seed)
 
   fields <- data.frame(
@@ -55,19 +64,20 @@ simulate_production <- function(seed = 42, as_of = as.Date("2026-11-01")) {
     stringsAsFactors = FALSE
   )
 
-  n_per_field <- c(5, 4, 5)
+  n_per_field <- if (n_wells == 14) c(5, 4, 5) else
+    diff(round(seq(0, n_wells, length.out = 4)))
+  id_fmt <- if (n_wells > 99) "%03d" else "%02d"
+  first_dates <- seq(start, max(start, last_first_prod), by = "month")
   well_rows <- list()
   prod_rows <- list()
 
   for (f in seq_len(nrow(fields))) {
     for (i in seq_len(n_per_field[f])) {
       prefix <- toupper(substr(strsplit(fields$field[f], " ")[[1]], 1, 1))
-      well_id <- sprintf("%s-%02d", paste(prefix, collapse = ""), i)
+      well_id <- sprintf(paste0("%s-", id_fmt), paste(prefix, collapse = ""), i)
       horizontal <- stats::runif(1) < 0.75
       lateral <- if (horizontal) round(stats::runif(1, 5000, 10500), -2) else NA
-      first_prod <- seq(as.Date("2021-01-01"), as.Date("2024-06-01"), by = "month")[
-        sample.int(42, 1)
-      ]
+      first_prod <- first_dates[sample.int(length(first_dates), 1)]
 
       # "True" Arps parameters for this well (rates in bbl/d, time in months)
       qi <- fields$quality[f] * (if (horizontal) stats::runif(1, 550, 1100) else stats::runif(1, 180, 380))
@@ -96,7 +106,7 @@ simulate_production <- function(seed = 42, as_of = as.Date("2026-11-01")) {
 
       well_rows[[length(well_rows) + 1]] <- data.frame(
         well_id = well_id,
-        well_name = paste(fields$field[f], sprintf("%02d", i)),
+        well_name = paste(fields$field[f], sprintf(id_fmt, i)),
         field = fields$field[f],
         type = if (horizontal) "Horizontal" else "Vertical",
         lateral_ft = lateral,
@@ -126,4 +136,23 @@ simulate_production <- function(seed = 42, as_of = as.Date("2026-11-01")) {
   production$water_rate <- ifelse(production$days_on > 0, round(production$water_bbl / production$days_on, 1), 0)
 
   list(wells = do.call(rbind, well_rows), production = production)
+}
+
+# ---------------------------------------------------------------------------
+# Pre-computed indexes and summaries
+#
+# Built once per R process when the data is loaded, then shared by every
+# request (and every user) that process serves. Without this, the well
+# list scanned all production rows once per well: fine for 14 wells,
+# ~3 s for 1000 wells x 30 years.
+# In a real app with a database, rebuild these when the data refreshes
+# (e.g. a time-to-live check in ensure_data()).
+# ---------------------------------------------------------------------------
+build_indexes <- function() {
+  p <- .cache$production
+  # Row numbers of each well's production, for O(1) lookup by well id
+  .cache$rows_by_well <- split(seq_len(nrow(p)), p$well_id)
+  .cache$well_summary <- compute_well_summary(p, .cache$wells, .cache$rows_by_well)
+  .cache$field_production <- new.env(parent = emptyenv())
+  invisible(TRUE)
 }
