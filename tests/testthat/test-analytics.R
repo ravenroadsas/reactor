@@ -18,3 +18,10 @@ test_that("well_decline returns EUR = cumulative + remaining", {
   expect_equal(d$eur_bbl, d$cum_oil_bbl + d$remaining_bbl, tolerance = 1)
   expect_null(well_decline("NOPE-99"))
 })
+
+test_that("well status follows the latest month", {
+  expect_equal(well_status(0, 0), "Shut-in")
+  expect_equal(well_status(30, 10), "Low rate")
+  expect_equal(well_status(30, 100), "Producing")
+  expect_true(all(well_summary()$status %in% c("Shut-in", "Low rate", "Producing")))
+})

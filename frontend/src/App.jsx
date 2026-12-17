@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useApi } from "./api.js";
-import { COLORS } from "./format.js";
+import { COLORS, monthYear } from "./format.js";
 import KpiCards from "./components/KpiCards.jsx";
 import TimeChart from "./components/TimeChart.jsx";
 import WellTable from "./components/WellTable.jsx";
 import WellDetail from "./components/WellDetail.jsx";
+import { Lamp, Panel, Segmented } from "./components/ui.jsx";
 
 // App-level state = the "inputs" of the dashboard.
 // Child components receive values as props and report changes through
@@ -12,8 +13,10 @@ import WellDetail from "./components/WellDetail.jsx";
 export default function App() {
   const [field, setField] = useState("");
   const [selectedWell, setSelectedWell] = useState(null);
-  const [log, setLog] = useState(true);
+  const [scale, setScale] = useState("log");
+  const log = scale === "log";
 
+  const health = useApi("/health");
   const me = useApi("/whoami");
   const fields = useApi("/fields");
   const wells = useApi("/wells", { field });
@@ -27,38 +30,48 @@ export default function App() {
     }
   }, [wells.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const asOf = fieldProd.data?.at(-1)?.date;
+  const apiState = health.error ? "alarm" : health.data ? "ok" : "idle";
+
   return (
     <div className="app">
-      <header>
-        <div>
-          <h1>Well Production Analysis</h1>
-          <div className="muted">React frontend · R (plumber) backend · demo data</div>
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">WP</div>
+          <div>
+            <div className="brand-title">Production Surveillance</div>
+            <div className="brand-sub">wellprod · React UI / R plumber backend · simulated data</div>
+          </div>
         </div>
-        <div className="header-controls">
-          <label>
-            Field
-            <select value={field} onChange={(e) => setField(e.target.value)}>
-              <option value="">All fields</option>
-              {fields.data?.map((f) => (
-                <option key={f.field} value={f.field}>{f.field}</option>
-              ))}
-            </select>
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} />
-            Log scale
-          </label>
-          <span className="user" title="From Posit Connect's credentials header">
-            {me.data?.user ?? "…"}
-          </span>
+        <div className="lamps">
+          <Lamp state={apiState}>R API {health.error ? "OFFLINE" : health.data ? "ONLINE" : "…"}</Lamp>
+          <Lamp state="info">DATA AS OF {monthYear(asOf)}</Lamp>
+          <Lamp state="info" title="From Posit Connect's credentials header">
+            OPERATOR {me.data?.user?.toUpperCase() ?? "…"}
+          </Lamp>
         </div>
       </header>
+      <div className="hazard" aria-hidden="true" />
 
-      {wells.error && <div className="error">Could not reach the R API: {wells.error}</div>}
+      <div className="toolbar">
+        <Segmented
+          label="Field"
+          value={field}
+          onChange={setField}
+          options={[{ value: "", label: "All fields" }, ...(fields.data ?? []).map((f) => f.field)]}
+        />
+        <Segmented
+          label="Rate axis"
+          value={scale}
+          onChange={setScale}
+          options={[{ value: "log", label: "Log" }, { value: "lin", label: "Linear" }]}
+        />
+      </div>
+
+      {wells.error && <div className="error">⚠ Could not reach the R API: {wells.error}</div>}
       {wells.data && <KpiCards wells={wells.data} />}
 
-      <section className="card">
-        <h2>{field || "All fields"}: monthly production</h2>
+      <Panel tag="01" title={`${field || "All fields"} · monthly production`} meta="SUM OF WELLS">
         {fieldProd.data && (
           <div className="grid-2">
             <TimeChart
@@ -74,20 +87,19 @@ export default function App() {
             />
           </div>
         )}
-      </section>
+      </Panel>
 
-      <section className="card">
-        <h2>Wells <span className="muted">(latest month · click a row)</span></h2>
+      <Panel tag="02" title="Well register" meta="LATEST MONTH · CLICK A ROW TO INSPECT">
         {wells.data && (
           <WellTable wells={wells.data} selected={selectedWell} onSelect={setSelectedWell} />
         )}
-      </section>
+      </Panel>
 
       {selectedWell && <WellDetail wellId={selectedWell} log={log} />}
 
-      <footer className="muted">
-        API docs: <a href="./__docs__/">__docs__/</a> · try{" "}
-        <a href="./api/wells">./api/wells</a>
+      <footer>
+        API: <a href="./__docs__/">./__docs__/</a> · <a href="./api/wells">./api/wells</a>
+        {health.data && <span> · {health.data.r_version}</span>}
       </footer>
     </div>
   );

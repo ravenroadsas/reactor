@@ -39,7 +39,10 @@ well_summary <- function(field = NULL) {
       cum_water_bbl = sum(p$water_bbl),
       peak_oil_rate = max(p$oil_rate),
       last_oil_rate = last$oil_rate,
+      last_days_on = last$days_on,
+      status = well_status(last$days_on, last$oil_rate),
       last_gas_rate = last$gas_rate,
+      last_water_rate = last$water_rate,
       last_water_cut_pct = round(100 * last$water_bbl / max(1, last$water_bbl + last$oil_bbl), 1),
       last_gor = round(last$gas_mcf / max(1, last$oil_bbl), 2),
       stringsAsFactors = FALSE
@@ -47,6 +50,12 @@ well_summary <- function(field = NULL) {
   })
   out <- merge(w, do.call(rbind, rows), by = "well_id")
   out[order(out$well_id), , drop = FALSE]
+}
+
+# Operating status from the latest month. Thresholds are business rules,
+# so they live in R (one place), not in the frontend.
+well_status <- function(days_on, oil_rate, low_rate = 25) {
+  if (days_on == 0) "Shut-in" else if (oil_rate < low_rate) "Low rate" else "Producing"
 }
 
 #' Field-level totals
@@ -57,6 +66,7 @@ field_summary <- function() {
     data.frame(
       field = d$field[1],
       wells = nrow(d),
+      producing = sum(d$status != "Shut-in"),
       oil_rate = round(sum(d$last_oil_rate)),
       gas_rate = round(sum(d$last_gas_rate)),
       cum_oil_bbl = sum(d$cum_oil_bbl),

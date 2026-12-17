@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useApi } from "../api.js";
 import { COLORS, fmt, fmtVolume } from "../format.js";
 import TimeChart from "./TimeChart.jsx";
+import { Panel, Segmented } from "./ui.jsx";
 
 const MODELS = ["hyperbolic", "exponential", "harmonic"];
 
@@ -21,32 +22,31 @@ export default function DeclinePanel({ wellId }) {
   });
 
   return (
-    <div className="decline">
-      <h3>Decline curve analysis (oil)</h3>
+    <Panel tag="04" title={`Well ${wellId} · decline curve analysis (oil)`} meta={loading ? "FITTING IN R…" : "ARPS"}>
       <div className="controls">
-        <label>
-          Model
-          <select value={model} onChange={(e) => setModel(e.target.value)}>
-            {MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </label>
-        <label>
-          Forecast horizon: <strong>{years} yr</strong>
-          <input type="range" min={1} max={30} value={years} onChange={(e) => setYears(+e.target.value)} />
-        </label>
-        <label>
-          Economic limit (bbl/d)
-          <input type="number" min={0} step={1} value={econLimit}
-            onChange={(e) => setEconLimit(Math.max(0, +e.target.value))} />
-        </label>
-        {loading && <span className="muted">fitting in R…</span>}
+        <Segmented label="Model" options={MODELS} value={model} onChange={setModel} />
+        <div className="control">
+          <span className="control-label">Forecast horizon</span>
+          <div className="slider">
+            <input type="range" min={1} max={30} value={years} onChange={(e) => setYears(+e.target.value)} />
+            <span className="readout">{String(years).padStart(2, "0")} YR</span>
+          </div>
+        </div>
+        <div className="control">
+          <span className="control-label">Economic limit</span>
+          <div className="number-input">
+            <input type="number" min={0} step={1} value={econLimit}
+              onChange={(e) => setEconLimit(Math.max(0, +e.target.value))} />
+            <span>BBL/D</span>
+          </div>
+        </div>
       </div>
 
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error">⚠ {error}</div>}
       {data && (
         <div className="grid-decline">
           <TimeChart
-            title="Oil rate: history, fit and forecast" unit="bbl/d" log height={300}
+            title="Oil rate: actual, fit, forecast" unit="bbl/d" log height={320}
             data={mergeSeries(data)}
             series={[
               { key: "oil_rate", name: "Actual", color: COLORS.oil, dots: true },
@@ -54,28 +54,32 @@ export default function DeclinePanel({ wellId }) {
               { key: "rate", name: "Forecast", color: COLORS.oil, dashed: true },
             ]}
           />
-          <dl className="params">
-            <Param label="qi" value={`${fmt(data.params.qi)} bbl/d`} />
-            <Param label="Di (1st-year effective)" value={`${fmt(data.params.di_annual_pct, 1)} %/yr`} />
+          <div className="readouts">
+            <div className="readout-group">Fit parameters</div>
+            <Param label="qi" value={fmt(data.params.qi)} unit="BBL/D" />
+            <Param label="Di 1st-yr eff." value={fmt(data.params.di_annual_pct, 1)} unit="%/YR" />
             <Param label="b-factor" value={fmt(data.params.b, 2)} />
-            <Param label="R² (log rate)" value={fmt(data.params.r_squared, 3)} />
-            <hr />
-            <Param label="Cumulative oil" value={`${fmtVolume(data.cum_oil_bbl)} bbl`} />
-            <Param label="Remaining reserves" value={`${fmtVolume(data.remaining_bbl)} bbl`} />
-            <Param label="EUR" value={`${fmtVolume(data.eur_bbl)} bbl`} strong />
-            <Param label="Forecast ends" value={data.forecast_end ?? "below limit now"} />
-          </dl>
+            <Param label="R² log-rate" value={fmt(data.params.r_squared, 3)} />
+            <div className="readout-group">Reserves</div>
+            <Param label="Cumulative" value={fmtVolume(data.cum_oil_bbl)} unit="BBL" />
+            <Param label="Remaining" value={fmtVolume(data.remaining_bbl)} unit="BBL" />
+            <Param label="EUR" value={fmtVolume(data.eur_bbl)} unit="BBL" strong />
+            <Param label="Forecast end" value={data.forecast_end ?? "BELOW LIMIT"} />
+          </div>
         </div>
       )}
-    </div>
+    </Panel>
   );
 }
 
-function Param({ label, value, strong }) {
+function Param({ label, value, unit, strong }) {
   return (
     <div className={strong ? "param strong" : "param"}>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
+      <span className="param-label">{label}</span>
+      <span className="param-value">
+        {value}
+        {unit && <span className="param-unit">{unit}</span>}
+      </span>
     </div>
   );
 }

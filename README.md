@@ -10,6 +10,14 @@ which is computed in R.
 
 ![screenshot](docs/screenshot.png)
 
+**Look and feel:** a dark "control room" theme. It uses condensed uppercase labels,
+monospace readouts, and safety amber for anything you can click. The fonts (IBM Plex) are
+bundled with the app, so it also works on a Connect server with no internet access. Fluid
+colours are oil = teal, gas = flare orange and water = blue. The usual green/red pair is
+hard to tell apart for colour-blind users on a dark background. Well status
+(Producing / Low rate / Shut-in) is always shown with an icon and a label. The status is
+computed in R (`well_status()`), because thresholds are business rules.
+
 ---
 
 ## 1. Architecture in one picture

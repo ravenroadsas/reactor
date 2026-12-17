@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { fmt, fmtVolume } from "../format.js";
+import { StatusTag } from "./ui.jsx";
 
 const COLUMNS = [
   { key: "well_id", label: "Well" },
+  { key: "status", label: "Status", render: (v) => <StatusTag status={v} /> },
   { key: "field", label: "Field" },
   { key: "type", label: "Type" },
   { key: "first_prod", label: "First prod." },
   { key: "last_oil_rate", label: "Oil (bbl/d)", num: true, f: (v) => fmt(v) },
   { key: "last_gas_rate", label: "Gas (Mcf/d)", num: true, f: (v) => fmt(v) },
+  { key: "last_gor", label: "GOR (Mcf/bbl)", num: true, f: (v) => fmt(v, 2) },
   { key: "last_water_cut_pct", label: "Water cut %", num: true, f: (v) => fmt(v, 1) },
   { key: "cum_oil_bbl", label: "Cum oil (bbl)", num: true, f: fmtVolume },
 ];
@@ -41,7 +44,7 @@ export default function WellTable({ wells, selected, onSelect }) {
           >
             {COLUMNS.map((c) => (
               <td key={c.key} className={c.num ? "num" : ""}>
-                {c.f ? c.f(w[c.key]) : w[c.key]}
+                {c.render ? c.render(w[c.key]) : c.f ? c.f(w[c.key]) : w[c.key]}
               </td>
             ))}
           </tr>
