@@ -189,31 +189,44 @@ push to main ──► GitHub Actions ──► npm build + R tests + write mani
 
 ---
 
-## 5. Is this better than Shiny? Trade-offs to evaluate
+## 5. React + R API vs. full Shiny: pros and cons
 
-**Where it helps**
+Both options assume the same R package with the analysis logic and the same Posit Connect
+server. The difference is only in how the UI is built and how it talks to R.
 
-* Fine-grained UI with no round trips: sorting, hover tooltips, toggles and layout
-  changes never touch R.
-* A stateless API scales well on Connect: any R process can answer any request, so
-  **Max/Min processes** and load balancing are simple. A Shiny session is tied to one
-  process.
-* The API can be reused by other clients (Excel/Power BI, Python, other apps, scheduled
-  jobs).
-* Frontend developers can work in the tools they already use.
+| # | Topic | React + R (plumber) API | Full Shiny (golem / package) | Advantage |
+|---|---|---|---|---|
+| 1 | **Skills and languages** | Two languages and toolchains (R + JavaScript/npm). The team needs React skills. | One language. The team already knows it. | Shiny |
+| 2 | **Speed to prototype** | Slower: endpoints, JSON shape, fetch code and components are all written by hand. | Very fast: inputs, `render*()` and the reactive graph are wired for you. | Shiny |
+| 3 | **UI responsiveness** | Sorting, hovering, toggles, tabs and layout run in the browser with no trip to R. | Most interactions go to R and back over the websocket, unless you write custom JS. | React |
+| 4 | **UI richness and branding** | Full control. You can use the whole React ecosystem (tables, maps, design systems). | Good with `bslib`/`htmlwidgets`. Custom or very interactive UIs hit limits and need JS anyway. | React |
+| 5 | **State and reactivity** | You manage state and refetching yourself (`useState`, `useApi`). It's explicit, but more code. | The reactive graph handles dependencies and invalidation automatically. | Shiny |
+| 6 | **Scaling on Connect** | Requests are stateless, so any R process can answer any request. It's easy to add processes and to cache responses. | Each user holds a session (memory, R process) for as long as the tab is open. Heavy apps need careful tuning of processes and connections. | React |
+| 7 | **Server cost per user** | R works only while a request runs. Idle users cost nothing. | Every open tab keeps a live session on the server. | React |
+| 8 | **Reuse of the backend** | The same API can serve other apps, Python, Power BI/Excel, scheduled jobs and other teams. | The logic is reachable only through the Shiny UI, unless you also build an API. | React |
+| 9 | **Long jobs and live updates** | Needs a pattern: a job id plus polling, or SSE/websockets. There's no server push by default. | Built in: progress bars, `ExtendedTask`, `invalidateLater`, server-pushed updates. | Shiny |
+| 10 | **Testing** | Clear contract: R functions and endpoints tested with `testthat`, UI with Playwright/Vitest. | `testServer()` and `shinytest2` work, but tests are tied to the reactive graph. | React (slight) |
+| 11 | **Debugging** | Each call is a URL you can see in browser devtools, `curl`, or Swagger at `/__docs__/`. | `reactlog`, `browser()` inside `server()`. Harder to debug reactive chains. | React (slight) |
+| 12 | **Deployment through GitHub** | Needs a build step: CI builds the JS and writes the manifest (`connect` branch here). | Commit `manifest.json` and Connect deploys. | Shiny |
+| 13 | **Security surface** | Every endpoint can be called directly, so each one must validate its inputs and check authorization. | A smaller surface. Inputs can still be tampered with, but the reactive server limits what can be called. | Shiny (slight) |
+| 14 | **Maintenance and dependencies** | npm packages change quickly and need regular updates and security patches (e.g. Dependabot). | R/CRAN dependencies are fewer and more stable. | Shiny |
+| 15 | **Downloads and reports** | Possible (endpoints that return files), but each one is written by hand. | `downloadHandler()` plus R Markdown/Quarto reports are easy. | Shiny (slight) |
+| 16 | **Hiring and handover** | There are many frontend developers, but the R side stays specialised. | The niche skill set (R + Shiny) is shared by the whole team. | Depends on team |
 
-**What it costs**
+**Summary**
 
-* Two languages and two toolchains (npm + R) in one repo.
-* You design the API contract (endpoint names, parameters, JSON shape) yourself,
-  where Shiny keeps it implicit.
-* Long-running computations need an async pattern (job id + polling), because a
-  request should not block for minutes.
-* No server-push by default. Shiny's websocket gives you that for free; here you poll,
-  or add SSE/websockets.
-
-**Good fit:** your R package already has clean, UI-free analysis functions (as in
-`R/decline.R`) and the UI needs richer interaction than Shiny gives easily.
+* **Stay with Shiny** for internal analytical tools built by R developers, with a moderate
+  number of users and fast iteration. Also stay with it when you rely on long computations
+  with progress or on server-pushed updates.
+* **Choose React + R API** for apps with many users or heavy interaction, when the UI
+  needs a custom or branded experience, when other systems should reuse the
+  calculations, or when frontend developers are available.
+* **Either way, keep the analysis in UI-free R functions** (like `R/decline.R`). That
+  keeps the choice reversible: the same functions can sit behind `shiny::server()` or
+  behind plumber endpoints.
+* **There are middle-ground options:** Shiny with React components (`reactR`,
+  `shiny.react`), or a Shiny app next to a plumber API for the parts that other systems
+  need.
 
 ---
 
