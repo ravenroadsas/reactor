@@ -1,0 +1,66 @@
+# CI + deploy bundle for Posit Connect
+#
+# On every push / PR:   run the R tests and build the React app.
+# On the default branch: also write manifest.json and publish a
+#   ready-to-deploy bundle to the `connect` branch. Posit Connect is
+#   pointed at that branch (git-backed deployment) and redeploys itself
+#   when it sees a new commit there.
+#
+# Why a separate branch? Connect's git-backed deployment does not run
+# `npm build`, so the compiled JS must be committed somewhere. Keeping it
+# on `connect` keeps build output out of the source history on main.
+name: ci-deploy
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # --- React -----------------------------------------------------------
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build React app into inst/www
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      # --- R -----------------------------------------------------------------
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rsconnect, any::pkgload, any::testthat
+      - name: Run R tests
+        run: Rscript -e 'testthat::test_local(".", stop_on_failure = TRUE)'
+
+      # --- Deploy bundle -----------------------------------------------------
+      - name: Assemble Connect bundle
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        run: |
+          Rscript deploy/write_manifest.R
+          mkdir -p _bundle
+          cp -r DESCRIPTION NAMESPACE LICENSE .Rbuildignore entrypoint.R R inst manifest.json _bundle/
+
+      - name: Publish bundle to the `connect` branch
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: connect
+          publish_dir: ./_bundle
+          enable_jekyll: true   # i.e. do not add a .nojekyll file
+          commit_message: "Connect bundle for"

@@ -1,0 +1,23 @@
+Package: wellprod
+Title: Oil & Gas Well Production Analysis (React + R Demo)
+Version: 0.1.0
+Authors@R: person("Demo", "Author", role = c("aut", "cre"), email = "demo@example.com")
+Description: Demo of a React frontend backed by an R package. The package
+    holds the analysis logic (production data, Arps decline curve fitting,
+    reserves forecasting) and exposes it as a JSON API with 'plumber'. The
+    same API process serves the compiled React app, so the whole thing
+    deploys to Posit Connect as a single plumber content item.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.2
+Depends: R (>= 4.1.0)
+Imports:
+    utils,
+    jsonlite,
+    plumber (>= 1.2.0),
+    stats
+Suggests:
+    pkgload,
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3

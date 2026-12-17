@@ -1,0 +1,9 @@
+^frontend$
+^deploy$
+^\.github$
+^README\.md$
+^entrypoint\.R$
+^manifest\.json$
+^docs$
+^.*\.Rproj$
+^\.Rproj\.user$
