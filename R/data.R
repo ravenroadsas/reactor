@@ -100,8 +100,12 @@ simulate_production <- function(n_wells = 14, start = as.Date("2021-01-01"),
       shut_in <- stats::runif(length(t)) < 0.02 & t > 2
       days_on[shut_in] <- 0
 
-      gor <- gor0 * (1 + 0.025 * t)
-      water_cut <- pmin(0.92, wc0 + 0.006 * t)
+      # Month-to-month scatter on GOR and water cut. Drawn from a separate
+      # random stream so the main sequence (and so every oil volume) is
+      # unchanged by it.
+      noise <- side_noise(length(t), key = seed * 1000 + f * 100 + i)
+      gor <- gor0 * (1 + 0.025 * t) * exp(0.08 * noise[, 1])
+      water_cut <- pmin(0.95, pmax(0.01, wc0 + 0.006 * t + 0.025 * noise[, 2]))
       water_rate <- oil_rate * water_cut / (1 - water_cut)
 
       well_rows[[length(well_rows) + 1]] <- data.frame(
@@ -136,6 +140,15 @@ simulate_production <- function(n_wells = 14, start = as.Date("2021-01-01"),
   production$water_rate <- ifelse(production$days_on > 0, round(production$water_bbl / production$days_on, 1), 0)
 
   list(wells = do.call(rbind, well_rows), production = production)
+}
+
+# Two columns of standard-normal noise from their own seed, leaving the
+# caller's random-number stream exactly where it was.
+side_noise <- function(n, key) {
+  old <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+  on.exit(if (is.null(old)) rm(".Random.seed", envir = globalenv()) else assign(".Random.seed", old, envir = globalenv()))
+  set.seed(key)
+  matrix(stats::rnorm(2 * n), ncol = 2)
 }
 
 # ---------------------------------------------------------------------------

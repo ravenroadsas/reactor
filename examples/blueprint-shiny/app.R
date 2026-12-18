@@ -1,274 +1,445 @@
-# shiny.blueprint example: the well dashboard as a Shiny app built from
-# Blueprint (Palantir) React components, in Blueprint's dark theme.
+# Well production dashboard in Shiny + shiny.blueprint (dark theme).
+#
+# A deliberately richer interface than the minimal examples: navbar with
+# view buttons and drop-down menus, KPI cards with sparklines, a sidebar,
+# tables with per-row action buttons, a drawer, a dialog, toasts, a
+# clickable map and nine custom base-R plots across three views.
 #
 # Run from this folder:  shiny::runApp()
-# Needs: shiny, shiny.blueprint (which brings shiny.react), pkgload.
-# The wellprod package is loaded from the repo root for data + analysis:
-# the SAME R functions the React + plumber app calls.
-#
-# Compare with the React app in frontend/: same controls and results,
-# but every interaction here is a round trip to this R session.
+# Needs: shiny, shiny.blueprint (brings shiny.react), pkgload.
+# Helpers live in R/ (sourced automatically by Shiny); styles in www/.
+# The wellprod package is loaded from the repo root: the SAME analysis
+# functions the React + plumber app uses.
 library(shiny)
 library(shiny.blueprint)
 pkgload::load_all("../..", export_all = FALSE, helpers = FALSE, attach_testthat = FALSE, quiet = TRUE)
 
-`%||%` <- function(a, b) if (is.null(a)) b else a   # base R has it only from 4.4
+VIEWS <- list(
+  overview  = list(label = "Overview",      icon = "dashboard"),
+  well      = list(label = "Well analysis", icon = "timeline-line-chart"),
+  portfolio = list(label = "Portfolio",     icon = "grouped-bar-chart")
+)
+MODELS <- c("hyperbolic", "exponential", "harmonic")
 
-COL <- c(oil = "#00a888", gas = "#e76624", water = "#338ced", fit = "#c3c9d1")
-
-# For components rendered inside renderReact(): send a value from a React
-# event back to Shiny. Same helper as in the shiny.blueprint examples.
-set_input <- function(inputId, accessor = NULL) {
-  JS(paste0("x => Shiny.setInputValue('", inputId, "', x", accessor, ")"))
-}
-
-fields <- sort(unique(wells()$field))
 field_options <- c(
   list(list(value = "ALL", label = "All fields")),
-  lapply(fields, function(f) list(value = f, label = f))
+  lapply(sort(unique(wells()$field)), function(f) list(value = f, label = f))
 )
 
-status_tag <- function(status) {
-  Tag(
+# A drop-down menu in the navbar: a Popover whose content is a Menu.
+nav_menu <- function(text, icon, ...) {
+  Popover(
+    content = Menu(...),
+    placement = "bottom-start",
+    usePortal = FALSE,
     minimal = TRUE,
-    intent = switch(status, "Producing" = "success", "Low rate" = "warning", "Shut-in" = "danger", "none"),
-    icon = switch(status, "Producing" = "tick-circle", "Low rate" = "warning-sign", "Shut-in" = "error", "help"),
-    status
+    Button(minimal = TRUE, icon = icon, rightIcon = "caret-down", text = text)
   )
 }
 
-kpi <- function(label, value, unit = NULL) {
-  Card(
-    className = "kpi",
-    tags$div(class = "kpi-label", label),
-    tags$div(class = "kpi-value", value, if (!is.null(unit)) tags$span(class = "kpi-unit", unit))
-  )
+# Show a block only when the server's current view matches.
+view_panel <- function(view, ...) {
+  conditionalPanel(sprintf("output.view === '%s'", view), ...)
 }
 
-fmt <- function(x, digits = 0) formatC(x, format = "f", digits = digits, big.mark = ",")
-fmt_vol <- function(x) if (x >= 1e6) paste(fmt(x / 1e6, 2), "MM") else paste(fmt(x / 1e3, 1), "M")
-
-# ---- UI -------------------------------------------------------------------
-# Blueprint components are mixed freely with ordinary Shiny tags/outputs.
-# The bp5-dark class switches every Blueprint component to the dark theme.
+# ---- UI ------------------------------------------------------------------------
 ui <- tags$div(
   class = "bp5-dark app",
-  tags$head(tags$style(HTML("
-    body { margin: 0; background: #111418; color: #d3d8de; font-family: system-ui, sans-serif; }
-    .app { min-height: 100vh; }
-    .content { max-width: 1360px; margin: 0 auto; padding: 16px 20px 32px; }
-    .grid-controls { display: grid; grid-template-columns: 220px 1fr 260px 160px 140px; gap: 24px; align-items: end; }
-    .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 16px 0; }
-    .kpi-label { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: #abb3bf; }
-    .kpi-value { font: 500 24px ui-monospace, Menlo, monospace; margin-top: 4px; }
-    .kpi-unit { font-size: 11px; color: #abb3bf; margin-left: 6px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
-    .grid-decline { display: grid; grid-template-columns: 1fr 300px; gap: 16px; }
-    .section-title { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #abb3bf; margin: 0 0 8px; }
-    .bp5-html-table { width: 100%; font-variant-numeric: tabular-nums; }
-    .label { display: block; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: #abb3bf; margin-bottom: 6px; }
-  "))),
+  tags$head(
+    tags$link(rel = "stylesheet", href = "app.css"),
+    tags$script(src = "app.js")
+  ),
 
   Navbar(
     NavbarGroup(
       NavbarHeading(tags$b("PRODUCTION SURVEILLANCE")),
       NavbarDivider(),
-      Tag(minimal = TRUE, "Shiny + shiny.blueprint"),
-      Tag(minimal = TRUE, intent = "primary", "same wellprod R package as the React app")
+      reactOutput("nav_views")                       # view buttons (active state from server)
     ),
-    NavbarGroup(align = "right", Tag(minimal = TRUE, icon = "time", "data as of Nov 2026"))
+    NavbarGroup(
+      align = "right",
+      nav_menu("Data", "database",
+        MenuItem(icon = "refresh", text = "Reload data", onClick = triggerEvent("reload")),
+        MenuDivider(title = "Export"),
+        MenuItem(icon = "th", text = "Well list (CSV)", onClick = triggerEvent("export_wells")),
+        MenuItem(icon = "th-list", text = "Selected well production (CSV)", onClick = triggerEvent("export_prod"))
+      ),
+      nav_menu("View", "eye-open",
+        lapply(names(VIEWS), function(v)
+          MenuItem(icon = VIEWS[[v]]$icon, text = VIEWS[[v]]$label, onClick = send("nav", v)))
+      ),
+      nav_menu("Help", "help",
+        MenuItem(icon = "info-sign", text = "About this demo", onClick = triggerEvent("about")),
+        MenuItem(icon = "share", text = "Blueprint documentation",
+                 href = "https://blueprintjs.com/docs/", target = "_blank")
+      ),
+      NavbarDivider(),
+      Tag(minimal = TRUE, icon = "time", "data as of Nov 2026")
+    )
   ),
 
   tags$div(
-    class = "content",
-    Callout(
-      intent = "primary", icon = "info-sign", title = "How this version works",
-      "Every control below is a Blueprint React component, but the app is plain Shiny: ",
-      "each change is sent to this R session, which recomputes and re-renders."
-    ),
-    tags$br(),
+    class = "layout",
 
-    Card(
-      tags$div(
-        class = "grid-controls",
-        tags$div(tags$span(class = "label", "Field"),
-                 HTMLSelect.shinyInput("field", value = "ALL", options = field_options, fill = TRUE)),
-        tags$div(tags$span(class = "label", "Decline model"),
-                 RadioGroup.shinyInput("model", value = "hyperbolic", inline = TRUE,
-                   Radio(label = "Hyperbolic", value = "hyperbolic"),
-                   Radio(label = "Exponential", value = "exponential"),
-                   Radio(label = "Harmonic", value = "harmonic"))),
-        tags$div(tags$span(class = "label", "Forecast horizon (years)"),
-                 Slider.shinyInput("years", value = 10, min = 1, max = 30, stepSize = 1, labelStepSize = 5)),
-        tags$div(tags$span(class = "label", "Economic limit (bbl/d)"),
-                 NumericInput.shinyInput("econ", value = 5, min = 0, stepSize = 1, fill = TRUE)),
-        tags$div(Switch.shinyInput("log", value = TRUE, label = "Log scale"))
+    # ---- sidebar ----
+    tags$aside(
+      class = "sidebar",
+      Card(
+        tags$span(class = "label", style = "margin-top:0", "Field"),
+        HTMLSelect.shinyInput("field", value = "ALL", options = field_options, fill = TRUE),
+        tags$span(class = "label", "Well"),
+        reactOutput("well_select")
+      ),
+      Card(className = "snapshot", uiOutput("snapshot")),
+      Callout(
+        intent = "primary", icon = "info-sign", title = "Shiny + Blueprint",
+        tags$span(class = "muted",
+          "Every control is a Blueprint React component; every change is a round trip ",
+          "to this R session.")
       )
     ),
 
-    reactOutput("kpis"),
+    # ---- main ----
+    tags$main(
+      class = "main",
 
-    tags$div(
-      class = "grid-2",
-      Card(tags$div(class = "section-title", "Wells (latest month)"), reactOutput("table")),
-      Card(tags$div(class = "section-title", "Field production"), plotOutput("field_plot", height = 330))
-    ),
+      view_panel("overview",
+        uiOutput("kpis"),
+        tags$div(
+          class = "grid-2-wide",
+          Card(section_title("Oil production by field"), plotOutput("field_stack", height = 320)),
+          Card(section_title("Well map", Tag(minimal = TRUE, icon = "hand-up", "click a well")),
+               plotOutput("map", height = 320, click = "map_click"))
+        ),
+        Card(section_title("Wells", reactOutput("table_note")), reactOutput("well_table"))
+      ),
 
-    Card(
-      tags$div(class = "section-title", "Selected well"),
-      reactOutput("well_select"),
-      tags$br(),
-      tags$div(
-        class = "grid-decline",
-        plotOutput("decline_plot", height = 360),
-        reactOutput("params")
+      view_panel("well",
+        Card(
+          reactOutput("well_header"),
+          tags$div(
+            class = "controls",
+            tags$div(tags$span(class = "label", "Forecast horizon (years)"),
+                     Slider.shinyInput("years", value = 10, min = 1, max = 30, stepSize = 1,
+                                       labelValues = c(1, 5, 10, 15, 20, 25, 30))),
+            tags$div(tags$span(class = "label", "Economic limit (bbl/d)"),
+                     NumericInput.shinyInput("econ", value = 5, min = 0, stepSize = 1, fill = TRUE))
+          )
+        ),
+        Card(
+          tags$div(
+            class = "grid-decline",
+            tags$div(section_title("Decline curve"), plotOutput("decline", height = 340)),
+            reactOutput("params")
+          )
+        ),
+        tags$div(
+          class = "grid-2",
+          Card(section_title("Rate vs cumulative"), plotOutput("rate_cum", height = 260)),
+          Card(section_title("Water cut vs cumulative"), plotOutput("water_cut", height = 260)),
+          Card(section_title("Gas-oil ratio"), plotOutput("gor", height = 260)),
+          Card(section_title("Producing days (last 36 months)"), plotOutput("days_on", height = 260))
+        )
+      ),
+
+      view_panel("portfolio",
+        tags$div(
+          class = "grid-2",
+          Card(section_title("Type curve (normalised oil rate)"), plotOutput("type_curve", height = 380)),
+          Card(section_title("EUR by well", reactOutput("eur_note")), plotOutput("eur_bars", height = 380))
+        ),
+        Card(section_title("Field totals"), reactOutput("field_table"))
       )
     )
-  )
+  ),
+
+  reactOutput("drawer"),
+  reactOutput("about_dialog"),
+  tags$div(class = "hidden-downloads",
+           downloadLink("dl_wells", "wells"), downloadLink("dl_prod", "production"))
 )
 
-# ---- server ---------------------------------------------------------------
+# ---- server ------------------------------------------------------------------------
 server <- function(input, output, session) {
-  field <- reactive(if (is.null(input$field) || input$field == "ALL") "" else input$field)
-  field_wells <- reactive(well_summary(field()))
+  toaster <- Toaster$new(position = "top-right")
 
-  # The well list depends on the field, and shiny.blueprint has no update*()
-  # functions, so the selector is re-rendered from the server with the
-  # current value (the pattern used in the package's own examples).
+  # --- app state -----------------------------------------------------------
+  view <- reactiveVal("overview")
+  output$view <- renderText(view())
+  outputOptions(output, "view", suspendWhenHidden = FALSE)
+  observeEvent(input$nav, view(input$nav))
+
+  data_version <- reactiveVal(0)
+  field <- reactive(if (is.null(input$field) || input$field == "ALL") "" else input$field)
+  field_wells <- reactive({ data_version(); well_summary(field()) })
+  series <- reactive({ data_version(); field_series(field()) })
+
   selected <- reactiveVal(NULL)
   observeEvent(input$well, selected(input$well))
   observeEvent(field_wells(), {
     ids <- field_wells()$well_id
     if (is.null(selected()) || !(selected() %in% ids)) selected(ids[1])
   })
+  well_info <- reactive(field_wells()[field_wells()$well_id == selected(), ])
+  prod <- reactive({ req(selected()); well_production(selected()) })
 
+  model <- reactive(input$model %||% "hyperbolic")
+  years <- debounce(reactive(input$years %||% 10), 300)
+  econ <- reactive({
+    e <- suppressWarnings(as.numeric(input$econ))
+    if (length(e) != 1 || is.na(e)) 0 else max(0, e)
+  })
+  decline <- reactive({
+    req(selected())
+    wellprod:::well_decline(selected(), model = model(), forecast_months = 12 * years(), econ_limit = econ())
+  })
+
+  # --- navbar ----------------------------------------------------------------
+  output$nav_views <- renderReact({
+    ButtonGroup(minimal = TRUE, lapply(names(VIEWS), function(v)
+      Button(icon = VIEWS[[v]]$icon, text = VIEWS[[v]]$label, active = identical(view(), v),
+             onClick = send("nav", v))))
+  })
+
+  observeEvent(input$reload, {
+    t0 <- Sys.time()
+    rm(list = ls(wellprod:::.cache), envir = wellprod:::.cache)   # drop cached data + indexes
+    wellprod:::ensure_data()                                      # reload from source
+    data_version(data_version() + 1)
+    toaster$show(intent = "success", icon = "tick",
+                 message = sprintf("Reloaded %d wells (%s monthly rows) in %.1f s",
+                                   nrow(wells()), fmt(nrow(production_data())),
+                                   as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+  })
+
+  output$dl_wells <- downloadHandler(
+    filename = function() sprintf("wells-%s.csv", if (nzchar(field())) gsub(" ", "-", field()) else "all"),
+    content = function(file) utils::write.csv(field_wells(), file, row.names = FALSE)
+  )
+  output$dl_prod <- downloadHandler(
+    filename = function() sprintf("production-%s.csv", selected()),
+    content = function(file) utils::write.csv(prod(), file, row.names = FALSE)
+  )
+  # The links are hidden, and Shiny doesn't activate hidden outputs unless told to
+  outputOptions(output, "dl_wells", suspendWhenHidden = FALSE)
+  outputOptions(output, "dl_prod", suspendWhenHidden = FALSE)
+  observeEvent(input$export_wells, session$sendCustomMessage("click-element", "dl_wells"))
+  observeEvent(input$export_prod, session$sendCustomMessage("click-element", "dl_prod"))
+
+  about_open <- reactiveVal(FALSE)
+  observeEvent(input$about, about_open(TRUE))
+  observeEvent(input$about_close, about_open(FALSE))
+  output$about_dialog <- renderReact({
+    Dialog(
+      isOpen = about_open(), usePortal = FALSE, icon = "info-sign", title = "About this demo",
+      onClose = triggerEvent("about_close"),
+      tags$div(
+        class = "bp5-dialog-body",
+        tags$p("A Shiny app built from Blueprint React components (shiny.blueprint), ",
+               "calling the same wellprod R functions as the React + plumber version."),
+        tags$p("Menus, drawers, dialogs and toasts are React components; ",
+               "every state change is still decided in R and sent back to the browser."),
+        tags$p(class = "muted", "Demo data is simulated.")
+      ),
+      tags$div(class = "bp5-dialog-footer",
+               tags$div(class = "bp5-dialog-footer-actions",
+                        Button(intent = "primary", text = "Close", onClick = triggerEvent("about_close"))))
+    )
+  })
+
+  # --- sidebar -------------------------------------------------------------------
   output$well_select <- renderReact({
     ids <- field_wells()$well_id
-    HTMLSelect(
-      options = lapply(ids, function(i) list(value = i, label = i)),
-      value = selected(),
-      onChange = set_input("well", ".target.value")
+    HTMLSelect(options = lapply(ids, function(i) list(value = i, label = i)), value = selected(),
+               fill = TRUE, onChange = set_input("well", ".target.value"))
+  })
+
+  output$snapshot <- renderUI({
+    w <- well_info(); p <- prod()
+    req(nrow(w) == 1)
+    row <- function(k, v) tags$div(class = "snapshot-row", tags$span(k), tags$span(v))
+    tagList(
+      section_title(w$well_id, status_tag(w$status)),
+      row("Field", w$field), row("Type", w$type),
+      row("First production", w$first_prod),
+      row("Oil rate", paste(fmt(w$last_oil_rate), "bbl/d")),
+      row("Cumulative oil", paste(fmt_vol(w$cum_oil_bbl), "bbl")),
+      sparkline_svg(utils::tail(p$oil_rate, 36), COL["oil"], width = 230, height = 44),
+      tags$div(class = "muted", "oil rate, last 36 months")
     )
   })
 
-  # Slider fires while dragging: wait until it settles before re-fitting.
-  years <- debounce(reactive(input$years %||% 10), 300)
-  econ <- reactive({ e <- suppressWarnings(as.numeric(input$econ)); if (length(e) != 1 || is.na(e)) 0 else max(0, e) })
+  # --- overview ----------------------------------------------------------------
+  output$kpis <- renderUI(kpi_row(series(), field_wells()))
 
-  decline <- reactive({
-    req(selected(), input$model)
-    # The same function behind GET /api/wells/{id}/decline in the React app
-    wellprod:::well_decline(selected(), model = input$model,
-                            forecast_months = 12 * years(), econ_limit = econ())
+  output$field_stack <- renderPlot(plot_field_stack(oil_by_field(field())), bg = "transparent")
+
+  output$map <- renderPlot(plot_well_map(field_wells(), selected()), bg = "transparent")
+  observeEvent(input$map_click, {
+    hit <- nearPoints(field_wells(), input$map_click, xvar = "lon", yvar = "lat", threshold = 18, maxpoints = 1)
+    if (nrow(hit) == 1) {
+      selected(hit$well_id)
+      toaster$show(intent = "primary", icon = "map-marker", timeout = 2000, key = "map-select",  # replaces, not stacks
+                   message = sprintf("Selected %s (%s)", hit$well_id, hit$status))
+    }
   })
 
-  output$kpis <- renderReact({
-    w <- field_wells()
-    tags$div(
-      class = "kpis",
-      kpi("Wells on line", paste0(sum(w$status != "Shut-in"), "/", nrow(w))),
-      kpi("Oil rate", fmt(sum(w$last_oil_rate)), "BBL/D"),
-      kpi("Gas rate", fmt(sum(w$last_gas_rate)), "MCF/D"),
-      kpi("Water rate", fmt(sum(w$last_water_rate)), "BBL/D"),
-      kpi("Cum. oil", fmt_vol(sum(w$cum_oil_bbl)), "BBL")
-    )
+  MAX_ROWS <- 25
+  output$table_note <- renderReact({
+    n <- nrow(field_wells())
+    Tag(minimal = TRUE, if (n > MAX_ROWS) sprintf("top %d of %d by oil rate", MAX_ROWS, n) else sprintf("%d wells", n))
   })
 
-  output$table <- renderReact({
+  output$well_table <- renderReact({
     w <- field_wells()
+    w <- utils::head(w[order(-w$last_oil_rate), ], MAX_ROWS)
     HTMLTable(
-      compact = TRUE, striped = TRUE,
-      tags$thead(tags$tr(
-        tags$th("Well"), tags$th("Status"), tags$th("Type"),
-        tags$th("Oil bbl/d"), tags$th("Gas Mcf/d"), tags$th("WC %"), tags$th("Cum oil")
-      )),
+      compact = TRUE, striped = TRUE, interactive = TRUE,
+      tags$thead(tags$tr(lapply(c("Well", "Status", "Field", "Type", "Oil bbl/d", "Gas Mcf/d",
+                                  "WC %", "Cum oil", ""), tags$th))),
       tags$tbody(lapply(seq_len(nrow(w)), function(i) {
         r <- w[i, ]
         tags$tr(
           tags$td(if (identical(r$well_id, selected())) Tag(intent = "primary", r$well_id) else r$well_id),
           tags$td(status_tag(r$status)),
+          tags$td(tags$span(class = "field-dot", style = sprintf("background:%s", FIELD_COL[[r$field]])), r$field),
           tags$td(r$type),
           tags$td(fmt(r$last_oil_rate)),
           tags$td(fmt(r$last_gas_rate)),
           tags$td(fmt(r$last_water_cut_pct, 1)),
-          tags$td(fmt_vol(r$cum_oil_bbl))
+          tags$td(fmt_vol(r$cum_oil_bbl)),
+          tags$td(ButtonGroup(
+            minimal = TRUE,
+            Button(small = TRUE, icon = "timeline-line-chart", text = "Analyze", onClick = send("analyze", r$well_id)),
+            Button(small = TRUE, icon = "info-sign", onClick = send("details", r$well_id))
+          ))
         )
       }))
     )
   })
 
-  output$field_plot <- renderPlot({
-    d <- wellprod:::field_production(field())
-    d$date <- as.Date(d$date)
-    log_y <- isTRUE(input$log)
-    dark_par()
-    par(mfrow = c(1, 2))   # one unit per chart: liquids (bbl) | gas (Mcf)
-    ts_plot(d$date, d[, c("oil_bbl", "water_bbl")], COL[c("oil", "water")], log_y, "Liquids (bbl/month)")
-    legend("bottomright", c("Oil", "Water"), col = COL[c("oil", "water")], lwd = 2, bty = "n", text.col = "#d3d8de")
-    ts_plot(d$date, d[, "gas_mcf", drop = FALSE], COL["gas"], log_y, "Gas (Mcf/month)")
-  }, bg = "transparent")
+  observeEvent(input$analyze, { selected(input$analyze); view("well") })
 
-  output$decline_plot <- renderPlot({
-    d <- decline()
-    h <- d$history
-    f <- d$forecast
-    dates_h <- as.Date(h$date)
-    dates_f <- as.Date(f$date)
-    dark_par()
-    ok <- h$oil_rate > 0
-    plot(dates_h[ok], h$oil_rate[ok], log = "y", pch = 16, cex = .8, col = COL["oil"],
-         xlim = range(c(dates_h, dates_f)), ylim = range(c(h$oil_rate[ok], f$rate, econ() + 1)),
-         xlab = "", ylab = "Oil rate (bbl/d, log)", xaxt = "n", yaxt = "n")
-    axis.Date(1, c(dates_h, dates_f))
-    axis_y()
-    lines(dates_h, h$fitted_rate, col = COL["fit"], lwd = 2)
-    lines(dates_f, f$rate, col = COL["oil"], lwd = 2, lty = 2)
-    legend("topright", c("Actual", paste("Arps fit:", input$model), "Forecast"),
-           col = COL[c("oil", "fit", "oil")], pch = c(16, NA, NA), lty = c(NA, 1, 2), lwd = 2,
-           bty = "n", text.col = "#d3d8de")
-  }, bg = "transparent")
+  # --- drawer with well details -------------------------------------------------
+  drawer_well <- reactiveVal(NULL)
+  observeEvent(input$details, drawer_well(input$details))
+  observeEvent(input$drawer_close, drawer_well(NULL))
+  output$drawer <- renderReact({
+    id <- drawer_well()
+    w <- if (!is.null(id)) well_summary()[well_summary()$well_id == id, ] else NULL
+    row <- function(k, v) tags$tr(tags$td(k), tags$td(tags$b(v)))
+    Drawer(
+      isOpen = !is.null(id), usePortal = FALSE, size = "380px",
+      icon = "oil-field", title = if (!is.null(w)) paste(w$well_id, "·", w$well_name) else "",
+      onClose = triggerEvent("drawer_close"),
+      if (!is.null(w)) tags$div(
+        class = "bp5-drawer-body", style = "padding: 16px",
+        status_tag(w$status, large = TRUE),
+        tags$br(), tags$br(),
+        HTMLTable(compact = TRUE, tags$tbody(
+          row("Field", w$field), row("Type", w$type),
+          row("Lateral length", if (is.na(w$lateral_ft)) "–" else paste(fmt(w$lateral_ft), "ft")),
+          row("First production", w$first_prod), row("Months on", w$months_on),
+          row("Location", sprintf("%.3f, %.3f", w$lat, w$lon)),
+          row("Peak oil rate", paste(fmt(w$peak_oil_rate), "bbl/d")),
+          row("Last oil rate", paste(fmt(w$last_oil_rate), "bbl/d")),
+          row("Cumulative oil", paste(fmt_vol(w$cum_oil_bbl), "bbl")),
+          row("Cumulative gas", paste(fmt_vol(w$cum_gas_mcf), "Mcf")),
+          row("Water cut", paste(fmt(w$last_water_cut_pct, 1), "%")),
+          row("GOR", paste(fmt(w$last_gor, 2), "Mcf/bbl"))
+        )),
+        tags$br(),
+        Button(intent = "primary", icon = "timeline-line-chart", text = "Open decline analysis",
+               onClick = send("analyze", w$well_id))
+      )
+    )
+  })
+  observeEvent(input$analyze, drawer_well(NULL), priority = 1)
+
+  # --- well analysis --------------------------------------------------------------
+  output$well_header <- renderReact({
+    w <- well_info(); req(nrow(w) == 1)
+    tags$div(
+      class = "toolbar",
+      Button(minimal = TRUE, icon = "arrow-left", onClick = send("nav", "overview")),
+      H3(w$well_id),
+      status_tag(w$status),
+      Tag(minimal = TRUE, w$field), Tag(minimal = TRUE, w$type),
+      tags$div(class = "spacer"),
+      tags$span(class = "muted", "Arps model"),
+      ButtonGroup(lapply(MODELS, function(m)
+        Button(text = tools::toTitleCase(m), active = identical(model(), m), onClick = send("model", m)))),
+      Button(icon = "info-sign", text = "Details", onClick = send("details", w$well_id)),
+      Button(icon = "export", text = "CSV", onClick = triggerEvent("export_prod"))
+    )
+  })
+
+  output$decline <- renderPlot(plot_decline(decline(), model(), econ()), bg = "transparent")
+  output$rate_cum <- renderPlot(plot_rate_cum(decline(), prod()), bg = "transparent")
+  output$water_cut <- renderPlot(plot_water_cut(prod()), bg = "transparent")
+  output$gor <- renderPlot(plot_gor(prod()), bg = "transparent")
+  output$days_on <- renderPlot(plot_days_on(prod()), bg = "transparent")
 
   output$params <- renderReact({
     d <- decline()
     row <- function(label, value) tags$tr(tags$td(label), tags$td(tags$b(value)))
     tags$div(
-      HTMLTable(
-        compact = TRUE,
-        tags$tbody(
-          row("qi", paste(fmt(d$params$qi), "bbl/d")),
-          row("Di (1st-yr effective)", paste(fmt(d$params$di_annual_pct, 1), "%/yr")),
-          row("b-factor", fmt(d$params$b, 2)),
-          row("R² (log rate)", fmt(d$params$r_squared, 3)),
-          row("Cumulative", paste(fmt_vol(d$cum_oil_bbl), "bbl")),
-          row("Remaining", paste(fmt_vol(d$remaining_bbl), "bbl")),
-          row("Forecast end", d$forecast_end %||% "below limit")
-        )
-      ),
+      section_title("Fit & reserves"),
+      HTMLTable(compact = TRUE, tags$tbody(
+        row("qi", paste(fmt(d$params$qi), "bbl/d")),
+        row("Di (1st-yr effective)", paste(fmt(d$params$di_annual_pct, 1), "%/yr")),
+        row("b-factor", fmt(d$params$b, 2)),
+        row("R² (log rate)", fmt(d$params$r_squared, 3)),
+        row("Cumulative", paste(fmt_vol(d$cum_oil_bbl), "bbl")),
+        row("Remaining", paste(fmt_vol(d$remaining_bbl), "bbl")),
+        row("Forecast end", d$forecast_end %||% "below limit")
+      )),
       tags$br(),
-      Callout(intent = "success", icon = "oil-field", title = "EUR", paste(fmt_vol(d$eur_bbl), "bbl"))
+      Callout(intent = "success", icon = "oil-field", title = "EUR", paste(fmt_vol(d$eur_bbl), "bbl")),
+      tags$br(),
+      ProgressBar(value = d$cum_oil_bbl / d$eur_bbl, intent = "success", stripes = FALSE, animate = FALSE),
+      tags$div(class = "muted", style = "margin-top:6px",
+               sprintf("%s%% of EUR already produced", fmt(100 * d$cum_oil_bbl / d$eur_bbl)))
     )
   })
-}
 
-# One time series panel with readable (non-scientific) y labels
-ts_plot <- function(date, y, cols, log_y, ylab) {
-  y <- as.matrix(y)
-  if (log_y) y[y <= 0] <- NA
-  matplot(date, y, type = "l", lty = 1, lwd = 2, col = cols, log = if (log_y) "y" else "",
-          xaxt = "n", yaxt = "n", xlab = "", ylab = ylab)
-  axis.Date(1, date)
-  axis_y()
-}
+  # --- portfolio ------------------------------------------------------------------
+  portfolio <- reactive({
+    portfolio_eur(field_wells()$well_id, model(), 12 * years(), econ())
+  })
+  tc <- reactive(type_curve(field_wells()$well_id))
 
-axis_y <- function() {
-  at <- axTicks(2)
-  axis(2, at = at, labels = formatC(at, format = "d", big.mark = ","))
-}
+  output$type_curve <- renderPlot(plot_type_curve(tc(), selected()), bg = "transparent")
+  output$eur_bars <- renderPlot(plot_eur_bars(portfolio(), selected()), bg = "transparent")
+  output$eur_note <- renderReact(Tag(minimal = TRUE, sprintf("%s model · %d yr · limit %s bbl/d",
+                                                                  model(), years(), fmt(econ()))))
 
-# Base graphics styled for the dark background
-dark_par <- function() {
-  par(bg = NA, fg = "#5f6b7c", col.axis = "#abb3bf", col.lab = "#abb3bf",
-      mar = c(3, 6, 1, 1), mgp = c(4.3, .7, 0), las = 1, cex.axis = .85)
+  output$field_table <- renderReact({
+    pe <- portfolio()
+    w <- field_wells()
+    pe$field <- w$field[match(pe$well_id, w$well_id)]
+    rows <- lapply(split(seq_len(nrow(w)), w$field), function(i) {
+      f <- w$field[i[1]]
+      e <- pe[pe$field == f, ]
+      tags$tr(
+        tags$td(tags$span(class = "field-dot", style = sprintf("background:%s", FIELD_COL[[f]])), f),
+        tags$td(length(i)),
+        tags$td(sum(w$status[i] == "Low rate")),
+        tags$td(fmt(sum(w$last_oil_rate[i]))),
+        tags$td(fmt(sum(w$last_gas_rate[i]))),
+        tags$td(fmt_vol(sum(w$cum_oil_bbl[i]))),
+        tags$td(fmt_vol(sum(e$remaining))),
+        tags$td(tags$b(fmt_vol(sum(e$eur)))),
+        tags$td(fmt(stats::median(e$b), 2))
+      )
+    })
+    HTMLTable(
+      compact = TRUE, striped = TRUE,
+      tags$thead(tags$tr(lapply(c("Field", "Wells", "Low rate", "Oil bbl/d", "Gas Mcf/d",
+                                  "Cum oil", "Remaining", "EUR", "Median b"), tags$th))),
+      tags$tbody(unname(rows))   # a named list would reach React as an object, not children
+    )
+  })
 }
 
 shinyApp(ui, server)

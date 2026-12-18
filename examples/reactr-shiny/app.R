@@ -1,6 +1,7 @@
 # Minimal reactR example: a React component used as a normal Shiny input.
 #
 # Run from this folder:  shiny::runApp()
+# Tested with reactR 0.6.1, shiny 1.8.0.
 # Needs: shiny, reactR, htmltools, pkgload (the wellprod package is loaded
 # from the repository root for its demo data and decline functions).
 library(shiny)

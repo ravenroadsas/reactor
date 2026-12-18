@@ -231,7 +231,9 @@ server. The difference is only in how the UI is built and how it talks to R.
   `shiny.react`), or a Shiny app next to a plumber API for the parts that other systems
   need. `examples/reactr-shiny/` has a minimal reactR example: a React component used as
   an ordinary Shiny input. `examples/blueprint-shiny/` rebuilds the dashboard in Shiny
-  with `shiny.blueprint` (Blueprint's dark theme), using the same `wellprod` functions.
+  with `shiny.blueprint` (Blueprint's dark theme), using the same `wellprod` functions. It has
+  three views, menus, KPI cards with sparklines, a drawer, a dialog, toasts and nine custom
+  plots (see its README).
 
 ---
 
