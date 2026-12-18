@@ -1,0 +1,7 @@
+.segmented { display: inline-flex; border: 1px solid #3a414c; margin-bottom: 12px; }
+.segmented button {
+  font: 500 12px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em;
+  background: #fff; color: #333; border: 0; border-right: 1px solid #ddd; padding: 7px 12px; cursor: pointer;
+}
+.segmented button:last-child { border-right: 0; }
+.segmented button.active { background: #f2a600; color: #111; }

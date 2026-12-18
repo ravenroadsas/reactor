@@ -85,6 +85,7 @@ reactor/
 │       ├── App.jsx             # page layout and app-level state (field, selected well)
 │       └── components/         # KpiCards, WellTable, TimeChart, WellDetail, DeclinePanel
 ├── deploy/write_manifest.R     # rsconnect::writeManifest() for git-backed deployment
+├── examples/reactr-shiny/      # reactR: a React component as a Shiny input (comparison)
 ├── bench/benchmark.R           # times every endpoint at any data scale
 └── .github/workflows/ci-deploy.yml
 ```
@@ -227,7 +228,8 @@ server. The difference is only in how the UI is built and how it talks to R.
   behind plumber endpoints.
 * **There are middle-ground options:** Shiny with React components (`reactR`,
   `shiny.react`), or a Shiny app next to a plumber API for the parts that other systems
-  need.
+  need. `examples/reactr-shiny/` has a minimal reactR example: a React component used as
+  an ordinary Shiny input.
 
 ---
 
