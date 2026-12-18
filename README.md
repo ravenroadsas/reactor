@@ -86,6 +86,7 @@ reactor/
 │       └── components/         # KpiCards, WellTable, TimeChart, WellDetail, DeclinePanel
 ├── deploy/write_manifest.R     # rsconnect::writeManifest() for git-backed deployment
 ├── examples/reactr-shiny/      # reactR: a React component as a Shiny input (comparison)
+├── examples/blueprint-shiny/   # the same dashboard in Shiny + shiny.blueprint (comparison)
 ├── bench/benchmark.R           # times every endpoint at any data scale
 └── .github/workflows/ci-deploy.yml
 ```
@@ -229,7 +230,8 @@ server. The difference is only in how the UI is built and how it talks to R.
 * **There are middle-ground options:** Shiny with React components (`reactR`,
   `shiny.react`), or a Shiny app next to a plumber API for the parts that other systems
   need. `examples/reactr-shiny/` has a minimal reactR example: a React component used as
-  an ordinary Shiny input.
+  an ordinary Shiny input. `examples/blueprint-shiny/` rebuilds the dashboard in Shiny
+  with `shiny.blueprint` (Blueprint's dark theme), using the same `wellprod` functions.
 
 ---
 
