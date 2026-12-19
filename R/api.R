@@ -26,16 +26,7 @@ create_api <- function(www_dir = system.file("www", package = "wellprod")) {
     function() list(status = "ok", time = format(Sys.time(), tz = "UTC", usetz = TRUE),
                     r_version = R.version.string))
 
-  # Who is logged in? Posit Connect forwards the viewer's identity in a
-  # header when the content requires login. Locally it is absent.
-  pr <- plumber::pr_get(pr, "/api/whoami", serializer = json, function(req) {
-    creds <- req$HTTP_RSTUDIO_CONNECT_CREDENTIALS
-    if (is.null(creds) || !nzchar(creds)) {
-      return(list(user = "local-developer", groups = list(), on_connect = FALSE))
-    }
-    info <- jsonlite::fromJSON(creds)
-    list(user = info$user, groups = as.list(info$groups), on_connect = TRUE)
-  })
+  pr <- plumber::pr_get(pr, "/api/whoami", serializer = json, function(req) connect_user(req))
 
   pr <- plumber::pr_get(pr, "/api/fields", serializer = json,
     function() field_summary())
@@ -63,6 +54,39 @@ create_api <- function(www_dir = system.file("www", package = "wellprod")) {
       out
     })
 
+  # --- Waterflood console (see R/waterflood.R and R/flood_console.R) ---
+  num <- function(x, lo, hi, default) {
+    x <- suppressWarnings(as.numeric(x))
+    if (length(x) != 1 || is.na(x)) default else min(hi, max(lo, x))
+  }
+  pr <- plumber::pr_get(pr, "/api/flood/overview", serializer = json,
+    function(history_days = "180", horizon_days = "180", threshold = "0.8") {
+      flood_overview(history_days = num(history_days, 30, 540, 180),
+                     horizon_days = num(horizon_days, 30, 365, 180),
+                     threshold = num(threshold, 0.5, 0.94, 0.8))
+    })
+
+  pr <- plumber::pr_get(pr, "/api/flood/feed", serializer = json, function() flood_feed())
+
+  # POST bodies are JSON; plumber passes their fields as arguments.
+  pr <- plumber::pr_post(pr, "/api/flood/ask", serializer = json,
+    function(question = "", horizon_days = 180, threshold = 0.8) {
+      flood_ask(substr(as.character(question), 1, 500),
+                horizon_days = num(horizon_days, 30, 365, 180),
+                threshold = num(threshold, 0.5, 0.94, 0.8))
+    })
+
+  pr <- plumber::pr_post(pr, "/api/flood/actions/<id>/<decision>", serializer = json,
+    function(id, decision, req, res, reason = "") {
+      if (!decision %in% c("endorse", "override")) {
+        res$status <- 400
+        return(list(error = "decision must be endorse or override"))
+      }
+      tryCatch(flood_decide(id, decision, user = connect_user(req)$user,
+                            reason = substr(as.character(reason), 1, 300)),
+               error = function(e) { res$status <- 409; list(error = conditionMessage(e)) })
+    })
+
   # Serve the compiled React app: index.html at "/" and the bundled
   # JS/CSS under "/assets". Mounting only these (not a catch-all "/")
   # keeps /api/* and plumber's /__docs__/ reachable.
@@ -83,6 +107,17 @@ create_api <- function(www_dir = system.file("www", package = "wellprod")) {
   }
 
   pr
+}
+
+# Posit Connect forwards the viewer's identity in a header when the
+# content requires login. Locally it is absent.
+connect_user <- function(req) {
+  creds <- req$HTTP_RSTUDIO_CONNECT_CREDENTIALS
+  if (is.null(creds) || !nzchar(creds)) {
+    return(list(user = "local-developer", groups = list(), on_connect = FALSE))
+  }
+  info <- jsonlite::fromJSON(creds)
+  list(user = info$user, groups = as.list(info$groups), on_connect = TRUE)
 }
 
 not_found <- function(res, well_id) {

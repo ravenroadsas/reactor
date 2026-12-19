@@ -74,6 +74,8 @@ reactor/
 │   ├── data.R                  # demo data (simulated; swap for DBI/odbc in real life)
 │   ├── decline.R               # Arps decline: arps_rate(), fit_decline(), forecast_decline()
 │   ├── analytics.R             # well/field summaries, well_decline() = fit + forecast + EUR
+│   ├── waterflood.R            # waterflood sector: simulation, CRM fit, forecast, recommendation
+│   ├── flood_console.R         # waterflood console JSON, rule-based agent, decision queue
 │   └── api.R                   # create_api(): plumber router + static React files
 ├── tests/testthat/             # unit tests for the maths AND the API (in-process, no port)
 ├── entrypoint.R                # what Posit Connect runs (load_all + create_api)
@@ -83,7 +85,10 @@ reactor/
 │   └── src/
 │       ├── api.js              # fetch helper + useApi() hook: the only place that talks to R
 │       ├── App.jsx             # page layout and app-level state (field, selected well)
-│       └── components/         # KpiCards, WellTable, TimeChart, WellDetail, DeclinePanel
+│       ├── components/         # KpiCards, WellTable, TimeChart, WellDetail, DeclinePanel
+│       └── flood/              # waterflood console page (#/flood), glass theme
+├── man/                        # roxygen2 help pages
+├── docs/                       # screenshots + docs/waterflood-console.md (framework analysis)
 ├── deploy/write_manifest.R     # rsconnect::writeManifest() for git-backed deployment
 ├── examples/reactr-shiny/      # reactR: a React component as a Shiny input (comparison)
 ├── examples/blueprint-shiny/   # the same dashboard in Shiny + shiny.blueprint (comparison)
@@ -105,6 +110,13 @@ reactor/
 | `GET /api/production?field=` | monthly volumes summed over wells |
 | `GET /api/wells/{id}/production` | monthly history of one well |
 | `GET /api/wells/{id}/decline?model=&forecast_months=&econ_limit=` | Arps fit parameters, fitted curve, forecast, remaining reserves, EUR |
+| `GET /api/flood/overview?history_days=&horizon_days=&threshold=` | waterflood console: KPIs, trend + forecasts, map contours, connectivity, recommendation |
+| `GET /api/flood/feed` | decision queue and activity feed (polled every 10 s) |
+| `POST /api/flood/ask` `{question}` | the rule-based agent's answer |
+| `POST /api/flood/actions/{id}/{endorse\|override}` `{reason}` | records a decision (override needs a reason) |
+
+The waterflood console is a second page of the same React app, at
+`#/flood`; see [docs/waterflood-console.md](docs/waterflood-console.md).
 
 ---
 

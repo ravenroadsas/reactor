@@ -42,3 +42,30 @@ export function useApi(path, params = {}) {
 
   return state;
 }
+
+// POST JSON to R (plumber passes the body's fields as function arguments).
+export async function postJson(path, body = {}) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`);
+  return data;
+}
+
+// Re-fetch every `ms` milliseconds (and when `refreshKey` changes). This is
+// how the page gets "pushed" updates: plumber has no websocket, so the
+// browser polls a cheap endpoint. Shiny would push over its websocket.
+export function usePoll(path, ms, refreshKey = 0) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => getJson(path).then((d) => alive && setData(d)).catch(() => {});
+    load();
+    const id = setInterval(load, ms);
+    return () => { alive = false; clearInterval(id); };
+  }, [path, ms, refreshKey]);
+  return data;
+}

@@ -44,6 +44,7 @@ export default function App() {
           </div>
         </div>
         <div className="lamps">
+          <a className="page-link" href="#/flood">Waterflood console →</a>
           <Lamp state={apiState}>R API {health.error ? "OFFLINE" : health.data ? "ONLINE" : "…"}</Lamp>
           <Lamp state="info">DATA AS OF {monthYear(asOf)}</Lamp>
           <Lamp state="info" title="From Posit Connect's credentials header">
