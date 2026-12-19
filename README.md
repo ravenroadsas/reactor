@@ -93,6 +93,7 @@ reactor/
 ├── examples/reactr-shiny/      # reactR: a React component as a Shiny input (comparison)
 ├── examples/blueprint-shiny/   # the same dashboard in Shiny + shiny.blueprint (comparison)
 ├── examples/shinychat-flood/   # the waterflood console in Shiny + bslib + shinychat (comparison)
+├── examples/shinyreact-flood/  # the same React components on a Shiny server, with shinyreact (comparison)
 ├── bench/benchmark.R           # times every endpoint at any data scale
 └── .github/workflows/ci-deploy.yml
 ```
@@ -118,7 +119,8 @@ reactor/
 
 The waterflood console is a second page of the same React app, at
 `#/flood`; see [docs/waterflood-console.md](docs/waterflood-console.md). A Shiny +
-shinychat build of the same console is in `examples/shinychat-flood/`.
+shinychat build of the same console is in `examples/shinychat-flood/`, and the same
+React components on a Shiny server (Posit's shinyreact) in `examples/shinyreact-flood/`.
 
 ---
 

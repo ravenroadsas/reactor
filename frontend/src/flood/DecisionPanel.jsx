@@ -19,7 +19,7 @@ function ago(iso) {
 
 // Human oversight: every agent action waits here for ENDORSE or OVERRIDE
 // (an override needs a reason). The feed below is polled from R.
-export default function DecisionPanel({ feed, onDecide }) {
+export default function DecisionPanel({ feed, onDecide, live = "polling 10 s" }) {
   return (
     <>
       <div className="glass">
@@ -32,7 +32,7 @@ export default function DecisionPanel({ feed, onDecide }) {
       <div className="glass fl-activity-wrap">
         <div className="glass-head">
           <h2>Real-time activity</h2>
-          <span className="fl-live"><i /> polling 10 s</span>
+          <span className="fl-live"><i /> {live}</span>
         </div>
         <ol className="fl-activity">
           {feed?.activity.map((e, k) => {

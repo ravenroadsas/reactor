@@ -1,0 +1,11 @@
+/* Only what this version adds on top of frontend/src/flood/flood.css. */
+body { margin: 0; }
+.fl-grid { transition: opacity 200ms; }
+.fl-grid.recalculating { opacity: 0.6; }
+.fl-loading { padding: 40px; text-align: center; color: #9aa7b6; font-family: "IBM Plex Mono", monospace; }
+.fl-toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+.fl-toast {
+  max-width: 340px; padding: 10px 14px; border-radius: 10px; font-size: 13px; color: #e8eef5;
+  background: rgba(20, 30, 44, 0.92); border: 1px solid rgba(242, 166, 0, 0.5);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); backdrop-filter: blur(10px);
+}

@@ -15,7 +15,14 @@ const clock = (iso) => new Date(iso).toLocaleTimeString("en-US", { hour: "2-digi
 // The "agentic interaction" card: the agent's recommendation, its evidence
 // (forecast chart, connectivity grid, model details) and a chat box.
 // The agent is a rule-based R function (flood_ask), not an LLM.
-export default function AgentPanel({ data, params }) {
+//
+// `ask` is how a question reaches R. The default POSTs to plumber and gets
+// the whole answer back; the shinyreact example passes its own function,
+// which streams the answer over Shiny's websocket and calls onChunk(text)
+// as pieces arrive.
+const postAsk = (question, params) => postJson("/flood/ask", { question, ...params });
+
+export default function AgentPanel({ data, params, ask = postAsk, tag = "Rule-based agent · simulated data" }) {
   const rec = data.recommendation;
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
@@ -33,17 +40,23 @@ export default function AgentPanel({ data, params }) {
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest" }); }, [messages]);
 
-  async function ask(question) {
+  async function submit(question) {
     const q = question.trim();
     if (!q || busy) return;
     setDraft("");
     setMessages((m) => [...m, { role: "user", text: q, time: new Date().toISOString() }]);
     setBusy(true);
+    const t0 = new Date().toISOString();
+    const onChunk = (text) => setMessages((m) => {
+      const last = m[m.length - 1];
+      const partial = { role: "agent", text, time: t0, streaming: true };
+      return last?.streaming ? [...m.slice(0, -1), partial] : [...m, partial];
+    });
     try {
-      const answer = await postJson("/flood/ask", { question: q, ...params });
-      setMessages((m) => [...m, answer]);
+      const answer = await ask(q, params, onChunk);
+      setMessages((m) => [...m.filter((x) => !x.streaming), answer]);
     } catch (e) {
-      setMessages((m) => [...m, { role: "agent", text: `Could not reach the R API: ${e.message}`, time: new Date().toISOString() }]);
+      setMessages((m) => [...m.filter((x) => !x.streaming), { role: "agent", text: `Could not reach R: ${e.message}`, time: new Date().toISOString() }]);
     } finally {
       setBusy(false);
     }
@@ -54,7 +67,7 @@ export default function AgentPanel({ data, params }) {
       <div className="glass-head">
         <h2>Agentic interaction</h2>
         <span className="fl-tag" title="Answers come from R rules over the fitted model, not from a language model">
-          Rule-based agent · simulated data
+          {tag}
         </span>
       </div>
 
@@ -82,16 +95,16 @@ export default function AgentPanel({ data, params }) {
             </div>
           </div>
         ))}
-        {busy && <div className="fl-msg agent"><div className="fl-avatar">◈</div><div className="fl-bubble typing"><span /><span /><span /></div></div>}
+        {busy && !messages[messages.length - 1]?.streaming && <div className="fl-msg agent"><div className="fl-avatar">◈</div><div className="fl-bubble typing"><span /><span /><span /></div></div>}
         <div ref={endRef} />
       </div>
 
       <div className="fl-suggest">
         {SUGGESTIONS(rec).map((s) => (
-          <button key={s} type="button" className="fl-suggestion" onClick={() => ask(s)} disabled={busy}>{s}</button>
+          <button key={s} type="button" className="fl-suggestion" onClick={() => submit(s)} disabled={busy}>{s}</button>
         ))}
       </div>
-      <form className="fl-input" onSubmit={(e) => { e.preventDefault(); ask(draft); }}>
+      <form className="fl-input" onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
         <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={500}
                placeholder="Ask about the recommendation, a well (e.g. P-03), alternatives…" aria-label="Message the agent" />
         <button type="submit" disabled={busy || !draft.trim()}>Send</button>

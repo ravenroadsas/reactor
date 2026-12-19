@@ -73,33 +73,41 @@ reactR / htmlwidget component.
 desktop-style tooling (the `examples/blueprint-shiny` dashboard), not
 glassmorphism.
 
-## Built both ways: React vs Shiny + shinychat
+## Built three ways: React + plumber, Shiny + shinychat, React + shinyreact
 
-The same console also exists in Shiny ([examples/shinychat-flood](../examples/shinychat-flood)).
-Same R functions, different UI layer.
+The same console also exists in Shiny
+([examples/shinychat-flood](../examples/shinychat-flood)) and as the same
+React components on a Shiny server with Posit's shinyreact package
+([examples/shinyreact-flood](../examples/shinyreact-flood)). All three call
+the same R functions.
 
 ![Shiny version](shinychat-flood.png)
 
-What came out of building and testing both:
+![shinyreact version](shinyreact-flood.png)
 
-| | React + plumber (`#/flood`) | Shiny + bslib + shinychat |
-|---|---|---|
-| Code for the UI | ~800 lines JSX/JS + 260 CSS, plus a JS build | ~540 lines R + 300 CSS, no build |
-| Chat answers | Arrive whole (a "typing" indicator while waiting) | **Streamed** piece by piece (`chat_append` + async generator) |
-| Another user's decision | Seen at the next poll (10 s) | **Pushed** to every open session within a second |
-| Map | SVG: hover tooltips, animated link, instant filter | PNG redrawn on the server; click works, no hover |
-| Charts | Recharts: tooltips, shaded scenario band | Base R images; tooltips need plotly/echarts |
-| Rich chat message (plot, table, chips) | Built by hand in React | shinychat renders UI elements and suggestion chips natively |
-| Matching the glass mockup | Direct | Needed overrides for Bootstrap and shinychat markup |
-| Load on R | Only API calls | Every hover/filter/click is a round-trip |
-| Team skills | React + R | R only |
+What came out of building and testing all three:
+
+| | React + plumber (`#/flood`) | Shiny + bslib + shinychat | React + shinyreact |
+|---|---|---|---|
+| Code for the UI | ~800 lines JSX/JS + 260 CSS, plus a JS build | ~540 lines R + 300 CSS, no build | The same React components + ~220 lines (page, entry, CSS) and ~150 lines R; JS build |
+| Chat answers | Arrive whole (a "typing" indicator while waiting) | **Streamed** piece by piece (`chat_append` + async generator) | **Streamed** (`send_message` per piece; no chat component, so hand-made) |
+| Another user's decision | Seen at the next poll (10 s) | **Pushed** to every open session within a second | **Pushed** within a second (shared `reactiveVal`) |
+| Map | SVG: hover tooltips, animated link, instant filter | PNG redrawn on the server; click works, no hover | SVG, as the plumber version |
+| Charts | Recharts: tooltips, shaded scenario band | Base R images; tooltips need plotly/echarts | Recharts, as the plumber version |
+| Rich chat message (plot, table, chips) | Built by hand in React | shinychat renders UI elements and suggestion chips natively | Built by hand in React (shared) |
+| Matching the glass mockup | Direct | Needed overrides for Bootstrap and shinychat markup | Direct |
+| Load on R | Only API calls; stateless, spreads over processes | Every hover/filter/click is a round-trip | Only filter changes, questions and decisions; one session per tab |
+| Backend reusable by other tools | Yes, it is an HTTP API | No | No |
+| Team skills | React + R | R only | React + R |
+| Maturity | plumber: stable | shinychat 0.5: young | shinyreact 0.1: experimental |
 
 **Reading the table:** if the agent and live collaboration (streaming,
 push) matter most and the team is R-only, the Shiny version is less code
 and gets those for free. If the visual quality and interactivity of the map
-and charts matter most, or many users will hit it, the React version wins.
-A mixed approach (Shiny + shinychat for the page, the map as one reactR or
-htmlwidget component) gets most of both.
+and charts matter most, or other tools must call the backend, the
+React + plumber version wins. shinyreact sits between them: the React page
+unchanged, plus Shiny's streaming and push, at the price of a JS build and
+Shiny's one-session-per-tab model; it is also the youngest of the three.
 
 ## Plugging in a real language model
 
