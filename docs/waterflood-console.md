@@ -84,7 +84,7 @@ What came out of building and testing both:
 
 | | React + plumber (`#/flood`) | Shiny + bslib + shinychat |
 |---|---|---|
-| Code for the UI | ~720 lines JSX/JS + 340 CSS, plus a JS build | ~540 lines R + 300 CSS, no build |
+| Code for the UI | ~800 lines JSX/JS + 260 CSS, plus a JS build | ~540 lines R + 300 CSS, no build |
 | Chat answers | Arrive whole (a "typing" indicator while waiting) | **Streamed** piece by piece (`chat_append` + async generator) |
 | Another user's decision | Seen at the next poll (10 s) | **Pushed** to every open session within a second |
 | Map | SVG: hover tooltips, animated link, instant filter | PNG redrawn on the server; click works, no hover |
