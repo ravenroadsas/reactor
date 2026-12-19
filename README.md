@@ -92,6 +92,7 @@ reactor/
 ├── deploy/write_manifest.R     # rsconnect::writeManifest() for git-backed deployment
 ├── examples/reactr-shiny/      # reactR: a React component as a Shiny input (comparison)
 ├── examples/blueprint-shiny/   # the same dashboard in Shiny + shiny.blueprint (comparison)
+├── examples/shinychat-flood/   # the waterflood console in Shiny + bslib + shinychat (comparison)
 ├── bench/benchmark.R           # times every endpoint at any data scale
 └── .github/workflows/ci-deploy.yml
 ```
@@ -116,7 +117,8 @@ reactor/
 | `POST /api/flood/actions/{id}/{endorse\|override}` `{reason}` | records a decision (override needs a reason) |
 
 The waterflood console is a second page of the same React app, at
-`#/flood`; see [docs/waterflood-console.md](docs/waterflood-console.md).
+`#/flood`; see [docs/waterflood-console.md](docs/waterflood-console.md). A Shiny +
+shinychat build of the same console is in `examples/shinychat-flood/`.
 
 ---
 

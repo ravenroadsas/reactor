@@ -73,6 +73,34 @@ reactR / htmlwidget component.
 desktop-style tooling (the `examples/blueprint-shiny` dashboard), not
 glassmorphism.
 
+## Built both ways: React vs Shiny + shinychat
+
+The same console also exists in Shiny ([examples/shinychat-flood](../examples/shinychat-flood)).
+Same R functions, different UI layer.
+
+![Shiny version](shinychat-flood.png)
+
+What came out of building and testing both:
+
+| | React + plumber (`#/flood`) | Shiny + bslib + shinychat |
+|---|---|---|
+| Code for the UI | ~720 lines JSX/JS + 340 CSS, plus a JS build | ~540 lines R + 300 CSS, no build |
+| Chat answers | Arrive whole (a "typing" indicator while waiting) | **Streamed** piece by piece (`chat_append` + async generator) |
+| Another user's decision | Seen at the next poll (10 s) | **Pushed** to every open session within a second |
+| Map | SVG: hover tooltips, animated link, instant filter | PNG redrawn on the server; click works, no hover |
+| Charts | Recharts: tooltips, shaded scenario band | Base R images; tooltips need plotly/echarts |
+| Rich chat message (plot, table, chips) | Built by hand in React | shinychat renders UI elements and suggestion chips natively |
+| Matching the glass mockup | Direct | Needed overrides for Bootstrap and shinychat markup |
+| Load on R | Only API calls | Every hover/filter/click is a round-trip |
+| Team skills | React + R | R only |
+
+**Reading the table:** if the agent and live collaboration (streaming,
+push) matter most and the team is R-only, the Shiny version is less code
+and gets those for free. If the visual quality and interactivity of the map
+and charts matter most, or many users will hit it, the React version wins.
+A mixed approach (Shiny + shinychat for the page, the map as one reactR or
+htmlwidget component) gets most of both.
+
 ## Plugging in a real language model
 
 The agent is deterministic on purpose: a regulated operation needs answers
